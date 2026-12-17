@@ -28,6 +28,16 @@ from .characters import Roster
 from .appdata import AppDataError, find_appdata
 
 
+_OPEN: list = []
+
+
+def _connect(args):
+    """Open the DB; main() closes it (Windows cannot delete an open SQLite file)."""
+    conn = store.connect(args.db)
+    _OPEN.append(conn)
+    return conn
+
+
 def gold(copper) -> str:
     if copper is None:
         return "-"
@@ -52,7 +62,7 @@ def cmd_archive(args) -> int:
     if not path.exists():
         print(f"AppData.lua not found at {path}. Pass --appdata or set TSM_APPDATA.", file=sys.stderr)
         return 2
-    conn = store.connect(args.db)
+    conn = _connect(args)
     try:
         result = store.archive_file(conn, path)
     except AppDataError as exc:
@@ -71,7 +81,7 @@ def cmd_archive(args) -> int:
 
 
 def cmd_status(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     info = store.status(conn)
     if args.json:
         print(json.dumps(info, indent=2))
@@ -88,7 +98,7 @@ def cmd_status(args) -> int:
 
 
 def cmd_history(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     if args.scans:
         rows = store.scans(conn, args.item, hours=args.scans)
         if args.json:
@@ -134,7 +144,7 @@ def _print_flags(flags) -> None:
 
 
 def cmd_trends(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     data = trends.scan_trends(conn, realm=args.realm, min_pct=args.min_pct, limit=args.limit,
                               min_price=args.min_price)
     if args.json:
@@ -161,7 +171,7 @@ def cmd_trends(args) -> int:
 
 
 def cmd_report(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     r = trends.item_report(conn, args.item, realm=args.realm)
     if args.json:
         print(json.dumps(r.as_dict(), indent=2))
@@ -194,7 +204,7 @@ def cmd_report(args) -> int:
 
 
 def cmd_cycles(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     r = trends.item_report(conn, args.item, realm=args.realm)
     if args.json:
         print(json.dumps(r.cycle, indent=2))
@@ -255,7 +265,7 @@ def cmd_chars(args) -> int:
 
 
 def cmd_items(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     items.ensure_schema(conn)
     if args.action == "fetch":
         todo = [items.normalize_item(args.item)] if args.item else items.needing_fetch(conn, limit=args.limit)
@@ -318,7 +328,7 @@ def cmd_items(args) -> int:
 
 
 def cmd_event(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     if args.action == "add":
         if not (args.date and args.kind and args.title):
             print("event add needs --date YYYY-MM-DD --kind KIND --title TEXT", file=sys.stderr)
@@ -351,7 +361,7 @@ def cmd_event(args) -> int:
 
 
 def cmd_outlook(args) -> int:
-    conn = store.connect(args.db)
+    conn = _connect(args)
     rules = events.load_rules()
     found = events.impacts(conn, horizon_days=args.horizon, rules=rules)
     roster = Roster.load(args.chars)
@@ -453,4 +463,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    finally:
+        while _OPEN:
+            _OPEN.pop().close()
