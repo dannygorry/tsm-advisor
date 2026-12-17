@@ -1,0 +1,61 @@
+name: Market archive
+# Every 3 hours: download TSM's public WoW Forever price files (only if they changed),
+# add them to market.db, refresh item categories, score due calls and post the current
+# calls in the run summary. market.db lives in the Actions cache, which only this
+# repository's workflows can read, so the TSM data is never republished.
+# Pricing data from TradeSkillMaster (https://tradeskillmaster.com).
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: market-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TSM_ADVISOR_DB: ${{ github.workspace }}/data/market.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore market history
+        uses: actions/cache/restore@v4
+        with:
+          path: data/market.db
+          key: market-db-${{ github.run_id }}
+          restore-keys: market-db-
+      - name: Fetch TSM public files
+        run: |
+          mkdir -p data
+          python -m tsmadv fetch-public
+          python -m tsmadv event seed
+      - name: Item categories (Blizzard API)
+        continue-on-error: true
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+        run: |
+          if [ -n "$BLIZZARD_CLIENT_ID" ]; then python -m tsmadv items fetch --limit 1500; else echo "No Blizzard secrets in this run"; fi
+      - name: Calls and summary
+        run: |
+          python -m tsmadv archive-status > status.txt
+          python -m tsmadv predict --limit 8 > calls.txt
+          python -m tsmadv scorecard > scorecard.txt
+          {
+            echo '## Archive'; echo '```'; cat status.txt; echo '```'
+            echo '## Current calls'; echo '```'; cat calls.txt; echo '```'
+            echo '## Scorecard'; echo '```'; cat scorecard.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat calls.txt
+      - name: Save market history
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/market.db
+          key: market-db-${{ github.run_id }}

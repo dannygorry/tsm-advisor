@@ -57,6 +57,10 @@ downloads the Roleplay PvP Alliance realm file (about every 3 hours) and the US 
 (daily), only when they changed, and archives them like AppData.lua syncs. They have prices
 but no listing counts, so supply crash/flood signals still need AppData.lua.
 
+The **Market archive** GitHub Action does this every 3 hours, keeps `market.db` in the Actions
+cache (readable only by this repo's workflows), and writes the current calls and scorecard to
+each run's summary.
+
 Pricing data from [TradeSkillMaster](https://tradeskillmaster.com). Per their
 [terms](https://tradeskillmaster.com/public-data): credit them, don't republish the data in bulk,
 download each file at most once per update.
