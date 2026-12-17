@@ -35,12 +35,37 @@ _TOKEN_RE = re.compile(
     r"""
       (?P<ws>\s+|--[^\n]*)
     | (?P<str>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')
-    | (?P<num>-?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?))
-    | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
+    | (?P<bare>-?[0-9A-Za-z_]+(?:\.[0-9]+)?)
     | (?P<punct>[{}\[\]=,;])
     """,
     re.VERBOSE,
 )
+
+
+class Bare(str):
+    """An unquoted token as written. TSM writes data values as bare base-32 numbers (e.g. 3I88)."""
+
+
+# AppData stores these as integers in fixed units; divide to get real units.
+# regionSoldPerDay: thousandths of an item a day. regionSalePercent: 1000 = 100%, stored here as a percent.
+RAW_SCALE = {"regionSoldPerDay": 1000, "regionSalePercent": 10}
+
+
+def decode_value(field: str, value):
+    """Turn a raw AppData value into a number. Bare tokens are base 32, except itemString (decimal)."""
+    if not isinstance(value, Bare):
+        return value
+    if field == "itemString":
+        return normalize_item(value)
+    try:
+        if "." in value:
+            number = float(value)
+        else:
+            number = int(value, 32)
+    except ValueError:
+        return str(value)
+    scale = RAW_SCALE.get(field)
+    return number / scale if scale else number
 
 
 class AppDataError(ValueError):
@@ -120,12 +145,15 @@ def _to_dataset(tag: str, realm: str, table: dict) -> Dataset:
             values = _as_list(raw)
             if not values:
                 continue
-            row = dict(zip(fields, values))
+            row = {f: decode_value(f, v) for f, v in zip(fields, values)}
             if "itemString" in row:
                 row["itemString"] = normalize_item(row["itemString"])
             rows.append(row)
     download_time = table.get("downloadTime")
-    extra = {k: v for k, v in table.items() if k not in ("fields", "data", "downloadTime")}
+    if isinstance(download_time, Bare):
+        download_time = int(download_time) if download_time.isdigit() else None
+    extra = {k: (str(v) if isinstance(v, Bare) else v) for k, v in table.items()
+             if k not in ("fields", "data", "downloadTime")}
     return Dataset(
         tag=tag,
         realm=realm,
@@ -182,15 +210,8 @@ class _LuaReader:
             return self._read_table()
         if kind == "str":
             return _unquote(text)
-        if kind == "num":
-            return _number(text)
-        if kind == "name":
-            if text == "true":
-                return True
-            if text == "false":
-                return False
-            if text == "nil":
-                return None
+        if kind == "bare":
+            return {"true": True, "false": False, "nil": None}.get(text, Bare(text))
         raise AppDataError(f"unexpected token {text!r}")
 
     def _read_table(self):
@@ -203,12 +224,14 @@ class _LuaReader:
             if kind == "punct" and text == "}":
                 self.i += 1
                 break
-            if kind == "name" and self._peek(1) == ("punct", "="):
+            if kind == "bare" and self._peek(1) == ("punct", "="):
                 self.i += 2
                 mapping[text] = self.read_value()
             elif kind == "punct" and text == "[":
                 self.i += 1
                 key = self.read_value()
+                if isinstance(key, Bare):
+                    key = int(key) if key.lstrip("-").isdigit() else str(key)
                 if self._next() != ("punct", "]") or self._next() != ("punct", "="):
                     raise AppDataError("bad [key]= entry")
                 mapping[key] = self.read_value()
@@ -250,13 +273,3 @@ def _unquote(text: str) -> str:
         out.append(ch)
         i += 1
     return "".join(out)
-
-
-def _number(text: str):
-    lowered = text.lower()
-    if "x" in lowered:
-        return int(text, 16)
-    if any(c in lowered for c in ".e"):
-        value = float(text)
-        return int(value) if value.is_integer() and "e" not in lowered else value
-    return int(text)

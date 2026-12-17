@@ -33,11 +33,24 @@ class ParserTests(unittest.TestCase):
         self.assertIn("i:13463", [r["itemString"] for r in scan.rows])
 
     def test_lua_syntax_variants(self):
+        # Bare data values are base 32, as TSM writes them; quoted strings and [n]= keys also parse.
         text = ('LoadData("X","R",[=[return {downloadTime=5,fields={"itemString","v"},'
-                'data={{"i:1",-3},{"i:2",1.5};{"i:3",0x10},{[1]="i:4",[2]=7}}, note="a\\"b\\n" -- c\n}]=])')
+                'data={{1,-3},{"i:2",1.5};{3,10},{[1]="i:4",[2]=V}}, note="a\\"b\\n" -- c\n}]=])')
         ds = appdata.parse_text(text)[0]
-        self.assertEqual([r["v"] for r in ds.rows], [-3, 1.5, 16, 7])
+        self.assertEqual([r["v"] for r in ds.rows], [-3, 1.5, 32, 31])
+        self.assertEqual([r["itemString"] for r in ds.rows], ["i:1", "i:2", "i:3", "i:4"])
         self.assertEqual(ds.extra["note"], 'a"b\n')
+
+    def test_real_region_sale_row(self):
+        # Arcane Crystal as found in Daniel's AppData.lua on 2026-12-17.
+        text = ('LoadData("AUCTIONDB_REGION_SALE","Forever-US",[[return {downloadTime=1765900000,'
+                'fields={"itemString","regionSale","regionSoldPerDay","regionSalePercent"},'
+                'data={{12363,3I88,5M0J,O7}}}]])')
+        row = appdata.parse_text(text)[0].rows[0]
+        self.assertEqual(row["itemString"], "i:12363")
+        self.assertEqual(row["regionSale"], 117000)
+        self.assertAlmostEqual(row["regionSoldPerDay"], 186.387)
+        self.assertAlmostEqual(row["regionSalePercent"], 77.5)
 
     def test_truncated_block_is_ignored(self):
         # TSM may be mid-write: an unterminated block simply isn't matched.
