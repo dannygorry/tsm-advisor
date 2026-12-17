@@ -22,9 +22,9 @@ from typing import Callable
 
 TOKEN_URL = "https://oauth.battle.net/token"
 API_HOST = "https://{region}.api.blizzard.com"
-# WoW Forever's namespace is not documented yet; these are tried in order and the
-# first one that knows an item is remembered. Override with BLIZZARD_NAMESPACES.
-DEFAULT_NAMESPACES = ["static-classic1x-{region}", "static-classic-{region}", "static-{region}"]
+# static-forever-us answered for WoW Forever items in the probe of 2026-12-17; the others are
+# fallbacks. The first one that knows an item is remembered. Override with BLIZZARD_NAMESPACES.
+DEFAULT_NAMESPACES = ["static-forever-{region}", "static-classic1x-{region}", "static-classic-{region}"]
 USER_AGENT = "tsm-advisor/0.1 (personal market tool)"
 
 

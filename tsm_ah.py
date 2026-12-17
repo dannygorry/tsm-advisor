@@ -11,6 +11,17 @@ Usage:
   python tsm_ah.py gaps    [--min-sold 2] [--max-auctions 2] [--limit 25]
   python tsm_ah.py movers  [--limit 25]
 Add --json to any command for machine-readable output.
+
+Market framework (tsmadv package beside this script; every command first archives
+any new AppData.lua datasets into market.db):
+  python tsm_ah.py predict [--mine] [--category flask] [--limit 10]   flips, stock-ups, posts
+  python tsm_ah.py advise  <itemId>          buy / post / hold / skip with evidence
+  python tsm_ah.py report  <itemId>          trends, supply, cycles, demand, data-quality flags
+  python tsm_ah.py history <itemId> | cycles <itemId> | trends
+  python tsm_ah.py archive | archive-status | fetch-public
+  python tsm_ah.py chars ... | items ... | event ... | outlook
+  python tsm_ah.py score | scorecard
+Run `python -m tsmadv --help` for every option.
 """
 import argparse
 import json
@@ -262,7 +273,48 @@ def cmd_movers(sets, items, a):
            for r in res], ["item", "now", "historical", "change", "sold/day"])
 
 
+# ---------- market framework (tsmadv) ----------
+FRAMEWORK_COMMANDS = {
+    "archive", "fetch-public", "archive-status", "history", "trends", "report", "cycles", "chars",
+    "items", "event", "outlook", "predict", "advise", "score", "scorecard",
+}
+
+
+def auto_archive(quiet=True):
+    """Store any new TSM datasets before answering, so no sync is lost. Never blocks a command."""
+    if not APPDATA.exists():
+        return
+    try:
+        from tsmadv import predict, store
+        conn = store.connect()
+        try:
+            result = store.archive_file(conn, APPDATA)
+            predict.score_due(conn)
+        finally:
+            conn.close()
+        if result.added and not quiet:
+            print(f"(archived {len(result.added)} new TSM dataset(s))", file=sys.stderr)
+    except Exception as exc:  # the archive must never break the advisor
+        print(f"(archive skipped: {exc})", file=sys.stderr)
+
+
+def run_framework(argv):
+    from tsmadv.cli import main as framework_main
+    # tsm_ah.py takes --json before the command; tsmadv takes it after.
+    flags = [a for a in argv if a in ("--json",)]
+    rest = [a for a in argv if a not in ("--json", "--no-names")]
+    cmd = next(a for a in rest if not a.startswith("-"))
+    if cmd not in ("archive", "fetch-public"):
+        auto_archive(quiet=False)
+    os.environ.setdefault("TSM_APPDATA", str(APPDATA))
+    return framework_main(rest + flags)
+
+
 def main():
+    argv = sys.argv[1:]
+    cmd = next((a for a in argv if not a.startswith("-")), None)
+    if cmd in FRAMEWORK_COMMANDS:
+        sys.exit(run_framework(argv))
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--json", action="store_true")
     p.add_argument("--no-names", action="store_true", help="skip Wowhead name lookups")
@@ -281,6 +333,7 @@ def main():
     gp.add_argument("--limit", type=int, default=25)
     mp = sub.add_parser("movers"); mp.add_argument("--limit", type=int, default=25)
     a = p.parse_args()
+    auto_archive()
     sets = parse_appdata()
     items = build_items(sets)
     {"status": cmd_status, "flips": cmd_flips, "item": cmd_item, "post": cmd_post,

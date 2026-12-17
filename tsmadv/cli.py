@@ -152,7 +152,7 @@ def cmd_history(args) -> int:
         print(f"{d['day']:<11} {gold(d.get('median_price')):>13} {gold(d.get('min_price')):>13} "
               f"{(f'{listings:g}' if listings is not None else '-'):>8} {d.get('scans', '-'):>5} "
               f"{gold(d.get('historical')):>13} {gold(d.get('region_market_value')):>13} "
-              f"{d.get('sold_per_day', '-'):>8} {d.get('sale_pct', '-'):>6}")
+              f"{_num(d.get('sold_per_day')):>8} {_num(d.get('sale_pct')):>6}")
     young = len([d for d in data["days"] if d.get("scans")])
     if young < 7:
         print(f"\nYoung history: {young} day(s) of realm scans; trends need 7+.")

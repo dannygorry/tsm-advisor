@@ -22,7 +22,7 @@ FLASK = {"id": 13510, "name": "Flask of the Titans",
 class FakeTransport:
     """Answers like Blizzard: token, then items known only in the second namespace."""
 
-    def __init__(self, known_ns="static-classic-us", items_by_id=None):
+    def __init__(self, known_ns="static-classic1x-us", items_by_id=None):
         self.calls = []
         self.known_ns = known_ns
         self.items = items_by_id or {2447: PEACEBLOOM, 13510: FLASK}
@@ -58,7 +58,7 @@ class BlizzardTests(unittest.TestCase):
         t = FakeTransport()
         c = client(t)
         self.assertEqual(c.item(2447)["name"], "Peacebloom")
-        self.assertEqual(c.namespace_used, "static-classic-us")
+        self.assertEqual(c.namespace_used, "static-classic1x-us")
         t.calls.clear()
         c.item(13510)
         gets = [u for m, u, h in t.calls if m == "GET"]

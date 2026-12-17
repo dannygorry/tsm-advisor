@@ -1,5 +1,8 @@
 # tsm-advisor
 
+`tsm_ah.py` is the single entry point: its original commands (`status`, `flips`, `post`, `item`, `gaps`, `movers`) still work, every command first archives new TSM data, and the framework commands below also run through it (`python tsm_ah.py predict`).
+The Claude skill lives in `skill/SKILL.md`; copy it to `C:\Users\Dannyg\.claude\skills\wow-ah-advisor\SKILL.md`.
+
 Market history, trends, event-driven predictions and scoring for WoW Forever, built on the
 data the TradeSkillMaster desktop app already downloads into `AppData.lua`.
 Python 3.11+, standard library only, everything stays on your PC.
