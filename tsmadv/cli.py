@@ -3,6 +3,9 @@
     python -m tsmadv archive [--appdata PATH] [--quiet]
     python -m tsmadv archive-status
     python -m tsmadv history <item> [--days 30] [--realm NAME] [--scans HOURS]
+    python -m tsmadv trends [--min-pct 10] [--limit 20] [--min-price COPPER]
+    python -m tsmadv report <item>      # all signals and data-quality flags for one item
+    python -m tsmadv cycles <item>      # weekday price pattern
 
 Every command takes --json (machine-readable output) and --db PATH.
 """
@@ -15,7 +18,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import store
+from . import store, trends
 from .appdata import AppDataError, find_appdata
 
 
@@ -116,6 +119,93 @@ def cmd_history(args) -> int:
     return 0
 
 
+def _print_flags(flags) -> None:
+    if not flags:
+        print("Data quality: clean")
+        return
+    for f in flags:
+        print(f"Flag {f['flag'].upper()}: {f['why']}")
+
+
+def cmd_trends(args) -> int:
+    conn = store.connect(args.db)
+    data = trends.scan_trends(conn, realm=args.realm, min_pct=args.min_pct, limit=args.limit,
+                              min_price=args.min_price)
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return 0
+    print(f"Movers on {data['realm'] or '(no data)'} (28-day Theil-Sen slope, >= {args.min_pct}%/week)")
+    for key, title in (("rising", "Rising"), ("falling", "Falling")):
+        print(f"\n{title}:")
+        for e in data[key] or [None]:
+            if e is None:
+                print("  none")
+                continue
+            print(f"  {e['item']:<14} {gold(e['price']):>13}  {e['pct_per_week']:+.1f}%/week over {e['days_used']} days")
+    for key, title in (("crash", "Supply crashes (listings < 40% of 14-day median, price holding)"),
+                       ("flood", "Supply floods (listings > 250% of 14-day median, price falling)")):
+        print(f"\n{title}:")
+        for e in data[key] or [None]:
+            if e is None:
+                print("  none")
+                continue
+            print(f"  {e['item']:<14} listings {e['listings_today']:g} vs {e['listings_14d_median']:g} "
+                  f"(x{e['listings_ratio']}), price {gold(e['price_today'])} vs {gold(e['price_14d_median'])}")
+    return 0
+
+
+def cmd_report(args) -> int:
+    conn = store.connect(args.db)
+    r = trends.item_report(conn, args.item, realm=args.realm)
+    if args.json:
+        print(json.dumps(r.as_dict(), indent=2))
+        return 0
+    print(f"{r.item} on {r.realm}")
+    if r.latest:
+        print(f"Now: {gold(r.latest['min_buyout'])} lowest, {r.latest['num_auctions']} listed "
+              f"(scan {_when(r.latest['download_time'])})")
+    b = r.baseline
+    print(f"Baseline: realm hist {gold(b.get('realm_historical'))}, region mkt {gold(b.get('region_market_value'))}, "
+          f"region sale {gold(b.get('region_sale'))}, sold/day {b.get('sold_per_day', '-')}, sale % {b.get('sale_pct', '-')}")
+    for label, t in (("7-day trend", r.trend_7d), ("28-day trend", r.trend_28d)):
+        print(f"{label}: " + (f"{t['direction']} {t['pct_per_week']:+.1f}%/week ({t['days_used']} days)" if t else "not enough history"))
+    s = r.supply
+    print("Supply: " + (f"{s['state']}, listings x{s['listings_ratio']} of 14-day median" if s else "not enough history"))
+    v = r.volatility
+    print("Volatility: " + (f"{v['level']}, daily sd {v['daily_sd_pct']}%, max drawdown {v['max_drawdown_pct']}%" if v else "not enough history"))
+    c = r.cycle
+    if c and c["reliable"]:
+        print(f"Weekly cycle: cheapest {c['cheapest_day']}, dearest {c['dearest_day']}, spread {c['spread_pct']}% "
+              f"(held {c['weeks_holding']}/{c['weeks_checked']} weeks)")
+    elif c:
+        print("Weekly cycle: no consistent weekday pattern")
+    else:
+        print("Weekly cycle: not enough history (needs 21 days)")
+    d = r.demand
+    print("Region demand: " + (f"{d['state']}, sold/day {d['sold_per_day_7d']:g} (7d) vs {d['sold_per_day_28d']:g} (28d)" if d else "not enough history"))
+    _print_flags(r.flags)
+    return 0
+
+
+def cmd_cycles(args) -> int:
+    conn = store.connect(args.db)
+    r = trends.item_report(conn, args.item, realm=args.realm)
+    if args.json:
+        print(json.dumps(r.cycle, indent=2))
+        return 0
+    if not r.cycle:
+        print(f"No weekly cycle for {r.item} yet: needs 21 days of history.")
+        return 0
+    c = r.cycle
+    print(f"{r.item}: median price by weekday, % of that week's median")
+    for day, pct in c["profile_pct"].items():
+        bar = "#" * max(0, int((pct - 80) / 2))
+        print(f"  {day}  {pct:6.1f}%  {bar}")
+    print(f"Pattern held in {c['weeks_holding']} of the last {c['weeks_checked']} weeks: "
+          f"{'reliable' if c['reliable'] else 'not reliable yet'}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="machine-readable output")
@@ -138,6 +228,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--realm", help="only this realm, e.g. 'Roleplay PvP-Alliance'")
     p.add_argument("--scans", type=int, metavar="HOURS", help="show raw scans for the last HOURS instead")
     p.set_defaults(func=cmd_history)
+
+    p = sub.add_parser("trends", parents=[common], help="rising, falling, supply crashes and floods")
+    p.add_argument("--realm")
+    p.add_argument("--min-pct", type=float, default=trends.TREND_FLAG_PCT_PER_WEEK)
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--min-price", type=int, default=0, help="ignore items cheaper than this (copper)")
+    p.set_defaults(func=cmd_trends)
+
+    for name, func, help_text in (("report", cmd_report, "all signals and flags for one item"),
+                                  ("cycles", cmd_cycles, "weekday price pattern for one item")):
+        p = sub.add_parser(name, parents=[common], help=help_text)
+        p.add_argument("item")
+        p.add_argument("--realm")
+        p.set_defaults(func=func)
     return parser
 
 
