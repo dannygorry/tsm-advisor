@@ -14,3 +14,4 @@ secrets*
 __pycache__/
 *.pyc
 .venv/
+characters.json

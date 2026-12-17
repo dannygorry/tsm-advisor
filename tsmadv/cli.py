@@ -6,6 +6,7 @@
     python -m tsmadv trends [--min-pct 10] [--limit 20] [--min-price COPPER]
     python -m tsmadv report <item>      # all signals and data-quality flags for one item
     python -m tsmadv cycles <item>      # weekday price pattern
+    python -m tsmadv chars [list|add|profs|on|off|toggle|remove|profile] ...
 
 Every command takes --json (machine-readable output) and --db PATH.
 """
@@ -19,6 +20,7 @@ import time
 from datetime import datetime, timezone
 
 from . import store, trends
+from .characters import Roster
 from .appdata import AppDataError, find_appdata
 
 
@@ -206,6 +208,48 @@ def cmd_cycles(args) -> int:
     return 0
 
 
+def cmd_chars(args) -> int:
+    if args.action not in ("list", "profile") and not args.name:
+        print(f"chars {args.action} needs a character name", file=sys.stderr)
+        return 2
+    roster = Roster.load(args.chars)
+    changed = True
+    try:
+        if args.action == "add":
+            roster.add(args.name, args.prof or [], realm=args.realm, faction=args.faction)
+        elif args.action == "profs":
+            roster.set_professions(args.name, args.prof or [])
+        elif args.action in ("on", "off", "toggle"):
+            roster.toggle(args.name, {"on": True, "off": False, "toggle": None}[args.action])
+        elif args.action == "remove":
+            roster.remove(args.name)
+        elif args.action == "profile":
+            for kv in args.set or []:
+                key, _, value = kv.partition("=")
+                if key not in roster.profile:
+                    raise ValueError(f"unknown profile key {key!r}; known: {', '.join(roster.profile)}")
+                roster.profile[key] = None if value.lower() in ("", "none", "null") else int(value)
+            changed = bool(args.set)
+        else:
+            changed = False
+    except (KeyError, ValueError) as exc:
+        print(str(exc).strip("'\""), file=sys.stderr)
+        return 2
+    if changed:
+        roster.save()
+    if args.json:
+        print(json.dumps({"characters": [c.__dict__ for c in roster.characters], "profile": roster.profile,
+                          "active_professions": roster.active_professions()}, indent=2))
+        return 0
+    if not roster.characters:
+        print("No characters yet. Add one: python -m tsmadv chars add Name --prof Alchemy --prof Herbalism")
+    for c in roster.characters:
+        state = "ON " if c.enabled else "off"
+        print(f"[{state}] {c.name:<14} {c.realm}-{c.faction:<10} {', '.join(c.professions) or '-'}")
+    print("Profile: " + ", ".join(f"{k}={v}" for k, v in roster.profile.items()))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="machine-readable output")
@@ -242,6 +286,18 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("item")
         p.add_argument("--realm")
         p.set_defaults(func=func)
+
+    p = sub.add_parser("chars", parents=[common], help="characters, professions and on/off toggles")
+    p.add_argument("action", nargs="?", default="list",
+                   choices=["list", "add", "profs", "on", "off", "toggle", "remove", "profile"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("--prof", action="append", help="profession (repeat for several)")
+    p.add_argument("--realm")
+    p.add_argument("--faction")
+    p.add_argument("--set", action="append", metavar="KEY=VALUE",
+                   help="profile setting, e.g. max_hold_days=14 gold_budget=5000")
+    p.add_argument("--chars", help="characters file (default: characters.json beside the code)")
+    p.set_defaults(func=cmd_chars)
     return parser
 
 
