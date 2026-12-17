@@ -10,6 +10,9 @@
     python -m tsmadv items fetch|show|new|set ...   # names and categories (Blizzard API)
     python -m tsmadv event add|list|remove|seed ...  # curated event calendar
     python -m tsmadv outlook                         # which categories upcoming events move
+    python -m tsmadv predict [--mine] [--limit 15]   # best flips, stockpiles and sells (logged)
+    python -m tsmadv advise <item>                   # one call with evidence (logged)
+    python -m tsmadv score | scorecard               # judge past calls
 
 Every command takes --json (machine-readable output) and --db PATH.
 """
@@ -22,9 +25,10 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import events, items, store, trends
+from . import events, items, predict, store, trends
 from .blizzard import BlizzardClient, BlizzardError, MissingCredentials
 from .characters import Roster
+from .money import gold
 from .appdata import AppDataError, find_appdata
 
 
@@ -36,21 +40,6 @@ def _connect(args):
     conn = store.connect(args.db)
     _OPEN.append(conn)
     return conn
-
-
-def gold(copper) -> str:
-    if copper is None:
-        return "-"
-    copper = int(copper)
-    sign = "-" if copper < 0 else ""
-    copper = abs(copper)
-    g, rest = divmod(copper, 10000)
-    s, c = divmod(rest, 100)
-    if g:
-        return f"{sign}{g:,}g {s:02d}s"
-    if s:
-        return f"{sign}{s}s {c:02d}c"
-    return f"{sign}{c}c"
 
 
 def _when(ts) -> str:
@@ -68,9 +57,13 @@ def cmd_archive(args) -> int:
     except AppDataError as exc:
         print(f"Could not parse {path}: {exc}", file=sys.stderr)
         return 1
+    scoring = predict.score_due(conn)
     if args.json:
-        print(json.dumps(result.as_dict(), indent=2))
-    elif not args.quiet or result.added:
+        print(json.dumps({**result.as_dict(), "scoring": scoring}, indent=2))
+        return 0
+    if scoring["scored"]:
+        print(f"Scored {scoring['scored']} past call(s); see: python -m tsmadv scorecard")
+    if not args.quiet or result.added:
         print(f"Archived {len(result.added)} new dataset(s), {result.rows_added:,} rows; "
               f"{len(result.skipped)} already stored.")
         for a in result.added:
@@ -382,6 +375,94 @@ def cmd_outlook(args) -> int:
     return 0
 
 
+def _format_call(c) -> list[str]:
+    name = f" {c.name}" if c.name else ""
+    head = f"{c.action.upper():<4} {c.item}{name} [{c.category or '?'}]"
+    lines = [head]
+    if c.action == "buy":
+        exp = c.expected_return_pct
+        lines.append(f"     buy at or under {gold(c.entry_price)}, sell around {gold(c.target_price)} within "
+                     f"{c.horizon_days} day(s)" + (f", about {exp:+.0f}% after the 5% AH cut" if exp is not None else ""))
+        if c.max_spend:
+            lines.append(f"     spend at most {gold(c.max_spend)} (10% of your budget)")
+    elif c.action == "post":
+        lines.append(f"     post now at about {gold(c.entry_price)}")
+    lines.append(f"     confidence {c.confidence} ({c.probability:.0%}), {c.strategy}")
+    for e in c.evidence:
+        against = e["direction"] in ("up", "down") and e["direction"] != c.direction
+        lines.append(f"     {'x' if against else '-'} {e['text']}" + ("  (against)" if against else ""))
+    for f in c.flags:
+        lines.append(f"     ! {f['flag']}: {f['why']}")
+    return lines
+
+
+def cmd_predict(args) -> int:
+    conn = _connect(args)
+    roster = Roster.load(args.chars)
+    res = predict.predict(conn, realm=args.realm, min_price=args.min_price, limit=args.limit,
+                          log=not args.no_log, roster=roster,
+                          categories=set(args.category) if args.category else None, mine_only=args.mine)
+    if args.json:
+        print(json.dumps({k: ([c.as_dict() for c in v] if isinstance(v, list) else v) for k, v in res.items()},
+                         indent=2))
+        return 0
+    for key, title in (("flip", "Quick flips (buy now, relist in 1-2 days)"),
+                       ("stockpile", "Stock up (sell into coming demand)"),
+                       ("sell", "Post now")):
+        print(f"\n== {title}")
+        if not res[key]:
+            print("   none")
+        for c in res[key]:
+            print("\n".join(_format_call(c)))
+    if not args.no_log:
+        print("\nThese calls are logged and will be scored when their time is up.")
+    return 0
+
+
+def cmd_advise(args) -> int:
+    conn = _connect(args)
+    predict.ensure_schema(conn)
+    call = predict.build_call(conn, args.item, realm=args.realm, roster=Roster.load(args.chars))
+    if not args.no_log and call.action in ("buy", "post"):
+        predict.log_call(conn, call)
+    if args.json:
+        print(json.dumps(call.as_dict(), indent=2))
+        return 0
+    print("\n".join(_format_call(call)))
+    return 0
+
+
+def cmd_score(args) -> int:
+    conn = _connect(args)
+    res = predict.score_due(conn)
+    print(json.dumps(res, indent=2) if args.json else
+          f"Scored {res['scored']}, waiting for price data {res['waiting_for_data']}, unscorable {res['unscorable']}")
+    return 0
+
+
+def cmd_scorecard(args) -> int:
+    conn = _connect(args)
+    predict.score_due(conn)
+    card = predict.scorecard(conn)
+    if args.json:
+        print(json.dumps(card, indent=2))
+        return 0
+    print(f"Open calls waiting for their horizon: {card['open_calls']}")
+    for key, title in (("by_confidence", "By confidence"), ("by_strategy", "By strategy"), ("by_rule", "By event rule")):
+        print(f"\n{title}:")
+        if not card[key]:
+            print("  nothing scored yet")
+        for r in card[key]:
+            ret = f", mean return {r['mean_return_pct']}%" if r["mean_return_pct"] is not None else ""
+            print(f"  {str(r['key']):<18} {r['calls']:>4} calls, hit {r['hit_rate']}% (claimed {r['stated_pct']:.0f}%), "
+                  f"Brier {r['brier']}{ret}")
+    if card["by_signal"]:
+        print("\nBy signal: " + ", ".join(f"{s['key']} {s['hit_rate']}% of {s['calls']}" for s in card["by_signal"]))
+    for w in card["warnings"]:
+        print(f"WARNING: {w}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="machine-readable output")
@@ -458,6 +539,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--horizon", type=int, default=60)
     p.add_argument("--chars")
     p.set_defaults(func=cmd_outlook)
+
+    p = sub.add_parser("predict", parents=[common], help="best flips, stockpiles and sells right now")
+    p.add_argument("--realm")
+    p.add_argument("--limit", type=int, default=10, help="calls per group")
+    p.add_argument("--min-price", type=int, default=10000, help="ignore items under this many copper (default 1g)")
+    p.add_argument("--category", action="append", help="only these categories, e.g. flask")
+    p.add_argument("--mine", action="store_true", help="only categories your enabled characters craft or gather")
+    p.add_argument("--no-log", action="store_true", help="do not record these calls")
+    p.add_argument("--chars")
+    p.set_defaults(func=cmd_predict)
+
+    p = sub.add_parser("advise", parents=[common], help="buy / post / hold / skip for one item, with evidence")
+    p.add_argument("item")
+    p.add_argument("--realm")
+    p.add_argument("--no-log", action="store_true")
+    p.add_argument("--chars")
+    p.set_defaults(func=cmd_advise)
+
+    p = sub.add_parser("score", parents=[common], help="score calls whose horizon has passed")
+    p.set_defaults(func=cmd_score)
+    p = sub.add_parser("scorecard", parents=[common], help="how past calls did")
+    p.set_defaults(func=cmd_scorecard)
     return parser
 
 

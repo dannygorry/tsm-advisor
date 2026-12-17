@@ -1,6 +1,6 @@
 # tsm-advisor
 
-Market history and (soon) trend and prediction tools for WoW Forever, built on the
+Market history, trends, event-driven predictions and scoring for WoW Forever, built on the
 data the TradeSkillMaster desktop app already downloads into `AppData.lua`.
 Python 3.11+, standard library only, everything stays on your PC.
 
@@ -49,6 +49,27 @@ On macOS, run `sh scripts/register_archive_task_mac.sh` instead (a launchd job, 
 | `region_daily` | region market value, historical, sale avg, sold/day, sale % | forever |
 
 Money is in copper; times are Unix seconds UTC. TSM's raw values are stored as-is.
+
+## Commands at a glance
+
+| Command | What it does |
+| --- | --- |
+| `archive`, `archive-status`, `history <item>` | store and read market history |
+| `trends`, `report <item>`, `cycles <item>` | movers, signals and data-quality flags |
+| `chars ...` | your characters, professions and on/off toggles (`characters.json`, git-ignored) |
+| `items fetch/show/new/set` | item names and categories from the Blizzard API (cached 30 days) |
+| `event add/list/remove/seed`, `outlook` | curated event calendar and the categories it moves (`rules.json`) |
+| `predict`, `advise <item>` | buy / post / hold / skip calls with confidence and evidence, logged |
+| `score`, `scorecard` | judge past calls against what prices really did |
+
+First run on a new machine:
+
+```
+python -m tsmadv archive
+python -m tsmadv event seed
+python -m tsmadv chars add YourMain --prof Alchemy --prof Herbalism
+python -m tsmadv items fetch        # after setting the Blizzard env vars
+```
 
 ## Secrets (Blizzard API)
 
