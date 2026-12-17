@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "17 */3 * * *"
   workflow_dispatch:
+    inputs:
+      items:
+        description: "Item ids to report on (space separated), e.g. 12363 12360"
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -53,6 +58,16 @@ jobs:
             echo '## Scorecard'; echo '```'; cat scorecard.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           cat calls.txt
+      - name: Item reports
+        if: ${{ inputs.items != '' }}
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: |
+          for i in $ITEMS; do
+            case "$i" in (*[!0-9]*) echo "skipping $i"; continue;; esac
+            python -m tsmadv report "$i" | tee -a reports.txt; echo | tee -a reports.txt
+          done
+          { echo '## Item reports'; echo '```'; cat reports.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Save market history
         if: always()
         uses: actions/cache/save@v4

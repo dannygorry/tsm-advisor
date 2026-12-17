@@ -114,7 +114,7 @@ def latest_realm_hist(conn: sqlite3.Connection, item_id: int, realm: str) -> int
 
 def latest_scan(conn: sqlite3.Connection, item_id: int, realm: str) -> dict | None:
     row = conn.execute(
-        """SELECT s.download_time, r.min_buyout, r.num_auctions, r.market_value_recent
+        """SELECT s.download_time, r.min_buyout, r.num_auctions, r.market_value_recent, r.market_value
            FROM realm_scan r JOIN snapshot s ON s.id = r.snapshot_id
            WHERE r.item_id = ? AND s.realm = ? AND s.target = 'realm_scan' AND r.min_buyout IS NOT NULL
            ORDER BY s.download_time DESC LIMIT 1""",

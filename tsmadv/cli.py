@@ -198,8 +198,12 @@ def cmd_report(args) -> int:
         return 0
     print(f"{r.item} on {r.realm}")
     if r.latest:
-        print(f"Now: {gold(r.latest['min_buyout'])} lowest, {r.latest['num_auctions']} listed "
+        listed = r.latest['num_auctions'] if r.latest['num_auctions'] is not None else "?"
+        print(f"Now: {gold(r.latest['min_buyout'])} lowest, {listed} listed, realm market value "
+              f"{gold(r.latest.get('market_value'))}, recent {gold(r.latest.get('market_value_recent'))} "
               f"(scan {_when(r.latest['download_time'])})")
+        if items.get(conn, r.item) and items.get(conn, r.item).get("name"):
+            print(f"Item: {items.get(conn, r.item)['name']}")
     b = r.baseline
     print(f"Baseline: realm hist {gold(b.get('realm_historical'))}, region mkt {gold(b.get('region_market_value'))}, "
           f"region sale {gold(b.get('region_sale'))}, sold/day {b.get('sold_per_day', '-')}, sale % {b.get('sale_pct', '-')}")
