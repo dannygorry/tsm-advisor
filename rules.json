@@ -1,0 +1,63 @@
+{
+  "_doc": "Hand-edited. event_rules: event tag -> item categories whose demand it raises. Demand builds over lead_days before the event, peaks for peak_days after it, then fades over decay_days. weight scales confidence; lower it when scorecard shows a rule keeps missing. item_overrides: item -> category, for items the Blizzard API does not know.",
+  "certainty_weight": {"announced": 1.0, "estimated": 0.6, "rumoured": 0.3},
+  "event_rules": {
+    "new_raid": {
+      "categories": ["flask", "elixir", "potion", "food", "enhancement", "enchanting_mat", "herb", "bandage", "cooking_mat"],
+      "lead_days": 14, "peak_days": 10, "decay_days": 21, "weight": 1.0,
+      "why": "Raiders stock flasks, elixirs, potions, buff food and enchants before and during the first clears."
+    },
+    "new_dungeon": {
+      "categories": ["potion", "food", "bandage", "enhancement", "enchanting_mat"],
+      "lead_days": 7, "peak_days": 7, "decay_days": 14, "weight": 0.6,
+      "why": "New dungeons bring gearing runs: potions and enchants, plus disenchanted mats flooding in later."
+    },
+    "new_phase": {
+      "categories": ["herb", "ore_bar", "leather", "cloth", "elemental", "recipe", "potion", "flask"],
+      "lead_days": 10, "peak_days": 7, "decay_days": 21, "weight": 0.8,
+      "why": "Phase launches drive levelling, crafting and new recipes; raw mats spike, then fall as farmers arrive."
+    },
+    "new_zone": {
+      "categories": ["herb", "ore_bar", "leather", "cloth"],
+      "lead_days": 3, "peak_days": 7, "decay_days": 14, "weight": 0.4,
+      "why": "New gathering nodes add supply: expect mats to soften after the first week."
+    },
+    "profession_change": {
+      "categories": ["recipe", "trade_goods", "herb", "ore_bar", "leather", "cloth", "enchanting_mat"],
+      "lead_days": 7, "peak_days": 7, "decay_days": 21, "weight": 0.7,
+      "why": "Recipe and profession changes move the mats those recipes use."
+    },
+    "pvp_season": {
+      "categories": ["potion", "bandage", "engineering_part", "food"],
+      "lead_days": 5, "peak_days": 14, "decay_days": 14, "weight": 0.5,
+      "why": "PvP pushes use potions, bandages and engineering gadgets."
+    },
+    "launch": {
+      "categories": ["bag", "herb", "ore_bar", "leather", "cloth", "food"],
+      "lead_days": 0, "peak_days": 14, "decay_days": 28, "weight": 0.5,
+      "why": "Fresh economy: bags and low-level mats are scarce early."
+    },
+    "holiday": {
+      "categories": ["cooking_mat", "food"],
+      "lead_days": 5, "peak_days": 5, "decay_days": 5, "weight": 0.3,
+      "why": "Seasonal events use specific mats; add the exact items as overrides when known."
+    }
+  },
+  "professions": {
+    "Alchemy":        {"makes": ["potion", "elixir", "flask"], "uses": ["herb"]},
+    "Herbalism":      {"gathers": ["herb"]},
+    "Enchanting":     {"makes": ["enhancement"], "uses": ["enchanting_mat"], "gathers": ["enchanting_mat"]},
+    "Tailoring":      {"makes": ["bag", "gear"], "uses": ["cloth"]},
+    "Blacksmithing":  {"makes": ["gear", "enhancement"], "uses": ["ore_bar"]},
+    "Mining":         {"gathers": ["ore_bar", "gem"]},
+    "Engineering":    {"makes": ["engineering_part", "ammo"], "uses": ["ore_bar"]},
+    "Leatherworking": {"makes": ["gear", "enhancement", "bag"], "uses": ["leather"]},
+    "Skinning":       {"gathers": ["leather"]},
+    "Jewelcrafting":  {"makes": ["gem"], "uses": ["ore_bar", "gem"]},
+    "Inscription":    {"makes": ["scroll"], "uses": ["herb"]},
+    "Cooking":        {"makes": ["food"], "uses": ["cooking_mat"]},
+    "Fishing":        {"gathers": ["cooking_mat"]},
+    "First Aid":      {"makes": ["bandage"], "uses": ["cloth"]}
+  },
+  "item_overrides": {}
+}

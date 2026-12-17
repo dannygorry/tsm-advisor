@@ -1,0 +1,23 @@
+name: Blizzard API probe
+# Checks the repo's BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET secrets work and
+# which namespace serves WoW Forever items. Prints status codes and item names only.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/blizzard_probe.py
+      - .github/workflows/blizzard-probe.yml
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python scripts/blizzard_probe.py
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}

@@ -1,0 +1,9 @@
+{
+  "characters": [
+    {"name": "Mainchar", "realm": "Roleplay PvP", "faction": "Alliance",
+     "professions": ["Alchemy", "Herbalism"], "enabled": true, "notes": ""},
+    {"name": "Bankalt", "realm": "Roleplay PvP", "faction": "Alliance",
+     "professions": ["Enchanting", "Tailoring"], "enabled": false, "notes": "levelling"}
+  ],
+  "profile": {"max_hold_days": 14, "gold_budget": null, "bank_slots": null}
+}
