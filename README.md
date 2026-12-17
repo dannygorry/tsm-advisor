@@ -1,0 +1,69 @@
+# tsm-advisor
+
+Market history and (soon) trend and prediction tools for WoW Forever, built on the
+data the TradeSkillMaster desktop app already downloads into `AppData.lua`.
+Python 3.11+, standard library only, everything stays on your PC.
+
+## Slice 1: history archive
+
+TSM overwrites `AppData.lua` on every sync, so the archive copies each dataset into
+`market.db` (SQLite) once per `downloadTime`.
+
+```
+python -m tsmadv archive          # store any new datasets (safe to run as often as you like)
+python -m tsmadv archive-status   # what is stored and how fresh it is
+python -m tsmadv history 13444    # daily history for one item (id or i:13444)
+python -m tsmadv history 13444 --scans 48   # raw hourly scans for the last 48 h
+```
+
+Add `--json` to any command for machine-readable output.
+
+### Where things live
+
+| What | Default | Override |
+| --- | --- | --- |
+| AppData.lua | `E:\World of Warcraft\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua` | `--appdata`, `TSM_APPDATA`, or `WOW_FOLDER` |
+| History DB | `market.db` next to this README (git-ignored) | `--db` or `TSM_ADVISOR_DB` |
+
+### Keep capturing when you are not looking
+
+Run once in PowerShell from the repo folder:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\register_archive_task.ps1
+```
+
+This adds a scheduled task that runs `archive` every 30 minutes while you are logged on.
+
+### What is stored
+
+| Table | Holds | Kept |
+| --- | --- | --- |
+| `snapshot` | one row per dataset sync, unique on (kind, realm, downloadTime) | forever |
+| `realm_scan` | hourly min buyout, listings, market value | 90 days |
+| `realm_daily` | daily median/low/high price and listings per item | forever |
+| `realm_hist` | TSM realm historical | forever |
+| `region_daily` | region market value, historical, sale avg, sold/day, sale % | forever |
+
+Money is in copper; times are Unix seconds UTC. TSM's raw values are stored as-is.
+
+## Secrets (Blizzard API)
+
+Later slices use the Blizzard Game Data API. Its client ID and secret are read **only**
+from environment variables and are never written to disk by this code:
+
+```
+setx BLIZZARD_CLIENT_ID "your-id"
+setx BLIZZARD_CLIENT_SECRET "your-secret"
+```
+
+This repository is public: never commit keys, `.env` files or `market.db`.
+`.gitignore` already excludes them.
+
+## Tests
+
+```
+python -m unittest discover -s tests -t .
+```
+
+Tests use small synthetic `AppData.lua` fixtures in `tests/fixtures/`.

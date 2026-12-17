@@ -1,0 +1,16 @@
+# Local market history and caches: never commit
+market.db
+market.db-*
+*.db
+data/
+cache/
+
+# Secrets and local config: never commit
+.env
+*.local.toml
+config.toml
+secrets*
+
+__pycache__/
+*.pyc
+.venv/
