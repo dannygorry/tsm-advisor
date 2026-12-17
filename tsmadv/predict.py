@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import statistics
 import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -31,6 +32,7 @@ AH_CUT = 0.05
 HIT_MOVE = 0.10
 FLIP_DISCOUNT = 0.70        # price at or under 70% of baseline
 MIN_FLIP_SALE_RATE = 0.20   # region sale rate needed to call a flip
+MIN_FLIP_SOLD_PER_DAY = 2.0  # region sales a day needed to call a flip
 PROBABILITY = {"low": 0.55, "medium": 0.70, "high": 0.85}
 
 SCHEMA = """
@@ -90,6 +92,8 @@ class Call:
     event_id: int | None = None
     rule: str | None = None
     max_spend: int | None = None
+    sold_per_day: float | None = None
+    sale_rate: float | None = None
     id: int | None = None
 
     def as_dict(self) -> dict:
@@ -106,12 +110,21 @@ class Call:
 
 # ---------------------------------------------------------------- signals -> call
 
-def _baseline(report: trends.ItemReport) -> int | None:
+def _baseline_values(report: trends.ItemReport) -> list[int]:
     b = report.baseline
-    for key in ("realm_historical", "region_market_value", "region_historical"):
-        if b.get(key):
-            return int(b[key])
-    return None
+    return [int(b[k]) for k in ("realm_historical", "region_market_value", "region_sale") if b.get(k)]
+
+
+def _baseline(report: trends.ItemReport) -> int | None:
+    """Median of realm historical, region market value and region average sale price."""
+    vals = _baseline_values(report)
+    return int(statistics.median(vals)) if vals else None
+
+
+def _flip_target(report: trends.ItemReport) -> int | None:
+    """Conservative resale price: the lowest of the baseline values."""
+    vals = _baseline_values(report)
+    return min(vals) if vals else None
 
 
 def _confidence(n_agree: int, flag_names: set[str], has_event: bool, has_trend: bool, has_supply: bool,
@@ -236,12 +249,21 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
             target = int(max(baseline or 0, price * (1 + gain)))
         else:
             strategy, horizon = "flip", 2
-            target = int(baseline) if baseline else int(price * 1.3)
-            if sale is not None and sale < MIN_FLIP_SALE_RATE:
-                up.append("_low_sale_rate")
-                evidence.append({"signal": "sale_rate", "direction": "info",
-                                 "text": f"region sale rate only {sale:.0%}: may not resell quickly"})
+            target = _flip_target(report) or int(price * 1.3)
         action, direction = "buy", "up"
+        if strategy == "flip":
+            sold = report.baseline.get("sold_per_day")
+            slow = []
+            if sold is None or sold < MIN_FLIP_SOLD_PER_DAY:
+                slow.append(f"only {sold if sold is not None else '?'} sold a day region-wide")
+            if sale is None or sale < MIN_FLIP_SALE_RATE:
+                slow.append(f"sale rate {f'{sale:.0%}' if sale is not None else '?'}")
+            if target is not None and target * (1 - AH_CUT) <= price * 1.10:
+                slow.append("too little margin after the 5% AH cut")
+            if slow:
+                evidence.append({"signal": "liquidity", "direction": "info",
+                                 "text": "not a quick flip: " + ", ".join(slow)})
+                action, strategy, direction, target = "hold", "none", "flat", price
     elif len(down) > len(up) and down:
         action, strategy, direction = "skip", "avoid", "down"
         target = int(price * 0.9) if price else None
@@ -252,8 +274,6 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
         "trend" in (up if direction == "up" else down), "supply" in (up if direction == "up" else down),
         (report.trend_28d or {}).get("days_used", 0),
     )
-    if "_low_sale_rate" in up and confidence == "high":
-        confidence = "medium"
 
     budget = roster.profile.get("gold_budget")
     max_spend = int(budget * 10000 * 0.10) if budget and action == "buy" else None
@@ -264,6 +284,7 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
         probability=PROBABILITY[confidence], evidence=evidence, flags=flags, category=category,
         name=cached.get("name"), event_id=(event_hit or {}).get("event_id"),
         rule=(event_hit or {}).get("tag"), max_spend=max_spend,
+        sold_per_day=report.baseline.get("sold_per_day"), sale_rate=sale,
     )
 
 
@@ -330,8 +351,18 @@ def predict(conn: sqlite3.Connection, *, realm: str | None = None, now: int | No
         if mine_only and call.category not in mine:
             continue
         out[call.strategy].append(call)
+    def gold_per_day(c: Call) -> float:
+        """Profit per unit after the AH cut times how many sell a day (capped): favours easy, liquid flips."""
+        if not c.entry_price or not c.target_price:
+            return 0.0
+        sold = c.sold_per_day or 0
+        return (c.target_price * (1 - AH_CUT) - c.entry_price) * min(sold, 20)
+
     for key in ("flip", "stockpile", "sell"):
-        out[key].sort(key=lambda c: (-rank[c.confidence], -(c.expected_return_pct or 0), -(c.entry_price or 0)))
+        if key == "flip":
+            out[key].sort(key=lambda c: (-rank[c.confidence], -gold_per_day(c)))
+        else:
+            out[key].sort(key=lambda c: (-rank[c.confidence], -(c.expected_return_pct or 0), -(c.entry_price or 0)))
         out[key] = out[key][:limit]
         if log:
             for call in out[key]:

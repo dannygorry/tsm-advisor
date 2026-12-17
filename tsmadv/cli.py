@@ -411,6 +411,9 @@ def _format_call(c) -> list[str]:
         exp = c.expected_return_pct
         lines.append(f"     buy at or under {gold(c.entry_price)}, sell around {gold(c.target_price)} within "
                      f"{c.horizon_days} day(s)" + (f", about {exp:+.0f}% after the 5% AH cut" if exp is not None else ""))
+        if c.sold_per_day is not None:
+            rate = f", sale rate {c.sale_rate:.0%}" if c.sale_rate is not None else ""
+            lines.append(f"     region sells {c.sold_per_day:g} a day{rate}")
         if c.max_spend:
             lines.append(f"     spend at most {gold(c.max_spend)} (10% of your budget)")
     elif c.action == "post":

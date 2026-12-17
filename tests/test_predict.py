@@ -67,6 +67,19 @@ class PredictTests(unittest.TestCase):
         self.assertTrue(any(e["signal"] == "profession" for e in c.evidence))
         self.assertEqual(c.max_spend, 1000 * 10000 // 10)
 
+    def test_slow_seller_is_not_a_flip(self):
+        # i:14-style region data but cheap: few sales a day
+        def slow_region(d):
+            r = region(d)
+            r["i:10"] = (100000, 0.5, 10)
+            return r
+        conn = store.connect(Path(self.tmp.name) / "slow.db")
+        now = synth.build(conn, 3, market, region_fn=slow_region)
+        c = predict.build_call(conn, "i:10", now=now, roster=self.roster)
+        conn.close()
+        self.assertEqual(c.action, "hold")
+        self.assertTrue(any("not a quick flip" in e["text"] for e in c.evidence))
+
     def test_stockpile_into_raid(self):
         c = self.call("i:11")
         self.assertEqual((c.action, c.strategy), ("buy", "stockpile"))
