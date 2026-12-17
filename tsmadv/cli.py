@@ -1,6 +1,7 @@
 """Command line for the history archive.
 
     python -m tsmadv archive [--appdata PATH] [--quiet]
+    python -m tsmadv fetch-public [--realm roleplay-pvp-alliance] [--region us]   # TSM's free price files
     python -m tsmadv archive-status
     python -m tsmadv history <item> [--days 30] [--realm NAME] [--scans HOURS]
     python -m tsmadv trends [--min-pct 10] [--limit 20] [--min-price COPPER]
@@ -25,7 +26,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import events, items, predict, store, trends
+from . import events, items, predict, store, trends, tsm_public
 from .blizzard import BlizzardClient, BlizzardError, MissingCredentials
 from .characters import Roster
 from .money import gold
@@ -49,7 +50,8 @@ def _when(ts) -> str:
 def cmd_archive(args) -> int:
     path = find_appdata(args.appdata)
     if not path.exists():
-        print(f"AppData.lua not found at {path}. Pass --appdata or set TSM_APPDATA.", file=sys.stderr)
+        print(f"AppData.lua not found at {path}. Pass --appdata or set TSM_APPDATA, "
+              f"or use TSM's public files: python -m tsmadv fetch-public", file=sys.stderr)
         return 2
     conn = _connect(args)
     try:
@@ -71,6 +73,31 @@ def cmd_archive(args) -> int:
         if result.raw_rows_pruned:
             print(f"  pruned {result.raw_rows_pruned:,} raw scan rows older than {store.RAW_RETENTION_DAYS} days")
     return 0
+
+
+def cmd_fetch_public(args) -> int:
+    conn = _connect(args)
+    try:
+        report = tsm_public.fetch(conn, region=args.region, realms=args.realm or None,
+                                  include_region=not args.no_region, force=args.force)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    scoring = predict.score_due(conn)
+    if args.json:
+        print(json.dumps({**report, "scoring": scoring}, indent=2))
+        return 0
+    for f in report["files"]:
+        extra = f", {f['rows']:,} items" if "rows" in f else ""
+        print(f"{f['status']:<13} {f['url']}{extra}")
+    a = report["archived"]
+    if a:
+        print(f"Archived {len(a['added'])} new dataset(s), {a['rows_added']:,} rows; {len(a['skipped'])} already stored.")
+    if scoring["scored"]:
+        print(f"Scored {scoring['scored']} past call(s).")
+    print(tsm_public.ATTRIBUTION)
+    failed = [f for f in report["files"] if str(f["status"]).startswith("http_")]
+    return 1 if failed and len(failed) == len(report["files"]) else 0
 
 
 def cmd_status(args) -> int:
@@ -193,6 +220,7 @@ def cmd_report(args) -> int:
     d = r.demand
     print("Region demand: " + (f"{d['state']}, sold/day {d['sold_per_day_7d']:g} (7d) vs {d['sold_per_day_28d']:g} (28d)" if d else "not enough history"))
     _print_flags(r.flags)
+    print(tsm_public.ATTRIBUTION)
     return 0
 
 
@@ -416,6 +444,7 @@ def cmd_predict(args) -> int:
             print("\n".join(_format_call(c)))
     if not args.no_log:
         print("\nThese calls are logged and will be scored when their time is up.")
+    print(tsm_public.ATTRIBUTION)
     return 0
 
 
@@ -475,6 +504,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--appdata", help="path to AppData.lua (default: $TSM_APPDATA or the _forever_ folder)")
     p.add_argument("--quiet", action="store_true", help="print nothing when there is nothing new")
     p.set_defaults(func=cmd_archive)
+
+    p = sub.add_parser("fetch-public", parents=[common], help="archive TSM's free public price files (no PC needed)")
+    p.add_argument("--region", default=tsm_public.DEFAULT_REGION, choices=["us", "eu"])
+    p.add_argument("--realm", action="append", help="realm slug, e.g. roleplay-pvp-alliance (repeatable)")
+    p.add_argument("--no-region", action="store_true", help="skip the daily region file")
+    p.add_argument("--force", action="store_true", help="ignore the once-an-hour guard (the server still answers 304 if unchanged)")
+    p.set_defaults(func=cmd_fetch_public)
 
     p = sub.add_parser("archive-status", parents=[common], help="what the archive holds and how fresh it is")
     p.set_defaults(func=cmd_status)

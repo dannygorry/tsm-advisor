@@ -116,7 +116,7 @@ def latest_scan(conn: sqlite3.Connection, item_id: int, realm: str) -> dict | No
     row = conn.execute(
         """SELECT s.download_time, r.min_buyout, r.num_auctions, r.market_value_recent
            FROM realm_scan r JOIN snapshot s ON s.id = r.snapshot_id
-           WHERE r.item_id = ? AND s.realm = ? AND s.kind = 'NON_COMMODITY_DATA'
+           WHERE r.item_id = ? AND s.realm = ? AND s.target = 'realm_scan' AND r.min_buyout IS NOT NULL
            ORDER BY s.download_time DESC LIMIT 1""",
         (item_id, realm),
     ).fetchone()
@@ -238,6 +238,9 @@ def quality_flags(*, series: list[dict], scan: dict | None, region_latest: dict 
     if (listings is not None and listings <= 2) or scans_7d < 5:
         flags.append({"flag": "thin", "why": f"{listings if listings is not None else '?'} listing(s) now, "
                                             f"{scans_7d} scan(s) in 7 days"})
+    if scan and listings is None:
+        flags.append({"flag": "no_listing_counts",
+                      "why": "TSM public data has prices only; supply signals need AppData.lua"})
     region_value = (region_latest or {}).get("region_market_value")
     price = scan["min_buyout"] if scan else None
     if price and region_value and price > 3 * region_value:

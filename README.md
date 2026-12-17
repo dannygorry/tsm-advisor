@@ -50,11 +50,22 @@ On macOS, run `sh scripts/register_archive_task_mac.sh` instead (a launchd job, 
 
 Money is in copper; times are Unix seconds UTC. TSM's raw values are stored as-is.
 
+## No PC needed: TSM public data
+
+TradeSkillMaster publishes free price files for WoW Forever. `python -m tsmadv fetch-public`
+downloads the Roleplay PvP Alliance realm file (about every 3 hours) and the US region file
+(daily), only when they changed, and archives them like AppData.lua syncs. They have prices
+but no listing counts, so supply crash/flood signals still need AppData.lua.
+
+Pricing data from [TradeSkillMaster](https://tradeskillmaster.com). Per their
+[terms](https://tradeskillmaster.com/public-data): credit them, don't republish the data in bulk,
+download each file at most once per update.
+
 ## Commands at a glance
 
 | Command | What it does |
 | --- | --- |
-| `archive`, `archive-status`, `history <item>` | store and read market history |
+| `archive`, `fetch-public`, `archive-status`, `history <item>` | store and read market history |
 | `trends`, `report <item>`, `cycles <item>` | movers, signals and data-quality flags |
 | `chars ...` | your characters, professions and on/off toggles (`characters.json`, git-ignored) |
 | `items fetch/show/new/set` | item names and categories from the Blizzard API (cached 30 days) |

@@ -126,7 +126,8 @@ def needing_fetch(conn: sqlite3.Connection, now: int | None = None, limit: int |
     now = int(now if now is not None else time.time())
     cutoff = now - CACHE_DAYS * 86400
     sql = """SELECT k.item FROM item_key k LEFT JOIN item i ON i.item = k.item
-             WHERE (i.item IS NULL OR (i.source LIKE 'blizzard%' AND i.fetched_at < ?)
+             WHERE (i.item IS NULL OR (i.source = 'tsm' AND i.category IS NULL)
+                    OR (i.source LIKE 'blizzard%' AND i.fetched_at < ?)
                     OR (i.source = 'missing' AND i.fetched_at < ?))
                AND k.item LIKE 'i:%' ORDER BY k.id"""
     rows = [r["item"] for r in conn.execute(sql, (cutoff, now - 7 * 86400))]
