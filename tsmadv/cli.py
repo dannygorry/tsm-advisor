@@ -174,7 +174,7 @@ def cmd_trends(args) -> int:
     if args.json:
         print(json.dumps(data, indent=2))
         return 0
-    print(f"Movers on {data['realm'] or '(no data)'} (28-day Theil-Sen slope, >= {args.min_pct}%/week)")
+    print(f"Movers on {data['realm'] or '(no data)'} ({trends.LOOKBACK_DAYS}-day Theil-Sen slope, >= {args.min_pct}%/week)")
     for key, title in (("rising", "Rising"), ("falling", "Falling")):
         print(f"\n{title}:")
         for e in data[key] or [None]:
@@ -209,9 +209,10 @@ def cmd_report(args) -> int:
         if items.get(conn, r.item) and items.get(conn, r.item).get("name"):
             print(f"Item: {items.get(conn, r.item)['name']}")
     b = r.baseline
-    print(f"Baseline: realm hist {gold(b.get('realm_historical'))}, region mkt {gold(b.get('region_market_value'))}, "
-          f"region sale {gold(b.get('region_sale'))}, sold/day {_num(b.get('sold_per_day'))}, sale % {_num(b.get('sale_pct'))}")
-    for label, t in (("7-day trend", r.trend_7d), ("28-day trend", r.trend_28d)):
+    print(f"14-day values: realm mkt {gold((r.latest or {}).get('market_value'))}, region mkt {gold(b.get('region_market_value'))}")
+    print(f"Reference only (60-day / unstated window): realm hist {gold(b.get('realm_historical'))}, "
+          f"region sale avg {gold(b.get('region_sale'))}, sold/day {_num(b.get('sold_per_day'))}, sale % {_num(b.get('sale_pct'))}")
+    for label, t in (("7-day trend", r.trend_7d), (f"{trends.LOOKBACK_DAYS}-day trend", r.trend_long)):
         print(f"{label}: " + (f"{t['direction']} {t['pct_per_week']:+.1f}%/week ({t['days_used']} days)" if t else "not enough history"))
     s = r.supply
     print("Supply: " + (f"{s['state']}, listings x{s['listings_ratio']} of 14-day median" if s else "not enough history"))
@@ -226,7 +227,7 @@ def cmd_report(args) -> int:
     else:
         print("Weekly cycle: not enough history (needs 21 days)")
     d = r.demand
-    print("Region demand: " + (f"{d['state']}, sold/day {d['sold_per_day_7d']:g} (7d) vs {d['sold_per_day_28d']:g} (28d)" if d else "not enough history"))
+    print("Region demand: " + (f"{d['state']}, sold/day {d['sold_per_day_7d']:g} (7d) vs {d['sold_per_day_long']:g} ({trends.LOOKBACK_DAYS}d)" if d else "not enough history"))
     _print_flags(r.flags)
     print(tsm_public.ATTRIBUTION)
     return 0

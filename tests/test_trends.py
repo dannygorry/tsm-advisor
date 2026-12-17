@@ -62,8 +62,8 @@ class TrendTests(unittest.TestCase):
     def test_rising_and_falling(self):
         now = self._build()
         r1 = trends.item_report(self.conn, "i:1", now=now)
-        self.assertEqual(r1.trend_28d["direction"], "rising")
-        self.assertAlmostEqual(r1.trend_28d["pct_per_week"], (math.exp(0.21) - 1) * 100, delta=1)
+        self.assertEqual(r1.trend_long["direction"], "rising")
+        self.assertAlmostEqual(r1.trend_long["pct_per_week"], (math.exp(0.21) - 1) * 100, delta=1)
         r2 = trends.item_report(self.conn, "i:2", now=now)
         self.assertEqual(r2.trend_7d["direction"], "falling")
         movers = trends.scan_trends(self.conn, now=now)

@@ -8,6 +8,7 @@ reports `None` until that much exists.
 from __future__ import annotations
 
 import math
+import os
 import sqlite3
 import statistics
 import time
@@ -20,7 +21,10 @@ from .appdata import normalize_item
 TREND_FLAG_PCT_PER_WEEK = 10.0
 CRASH_RATIO = 0.40
 FLOOD_RATIO = 2.50
-MIN_DAYS = {"trend": 7, "supply": 14, "cycle": 21, "volatility": 14, "demand": 7}
+MIN_DAYS = {"trend": 7, "supply": 14, "cycle": 14, "volatility": 14, "demand": 7}
+# Only the last LOOKBACK_DAYS of history are used (Daniel: older data misleads).
+# Override with $TSM_ADVISOR_LOOKBACK_DAYS.
+LOOKBACK_DAYS = int(os.environ.get("TSM_ADVISOR_LOOKBACK_DAYS") or 14)
 STALE_REALM_HOURS = 6
 STALE_REGION_HOURS = 36
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -165,7 +169,7 @@ def supply_signal(series: list[dict]) -> dict | None:
 
 
 def volatility(series: list[dict]) -> dict | None:
-    prices = [s["median_price"] for s in series[-28:] if s.get("median_price")]
+    prices = [s["median_price"] for s in series[-LOOKBACK_DAYS:] if s.get("median_price")]
     if len(prices) < MIN_DAYS["volatility"]:
         return None
     rets = [math.log(b / a) for a, b in zip(prices, prices[1:]) if a and b]
@@ -180,7 +184,7 @@ def volatility(series: list[dict]) -> dict | None:
 def weekly_cycle(series: list[dict]) -> dict | None:
     """Median price by weekday, as % of a centred 7-day median (so a steady trend is not read as a cycle).
 
-    Reported as reliable only if the cheapest and dearest days repeat in 3 of the last 4 weeks.
+    Reported as reliable only if the cheapest and dearest days repeat in every full week of the lookback.
     """
     pts = {_day_index(s["day"]): s["median_price"] for s in series if s.get("median_price")}
     if len(pts) < MIN_DAYS["cycle"]:
@@ -194,7 +198,7 @@ def weekly_cycle(series: list[dict]) -> dict | None:
         dow = (idx + 3) % 7  # 1970-01-01 was a Thursday; 0 = Monday
         rel_by_week.setdefault((idx + 3) // 7, {})[dow] = rel
     weeks = [rel_by_week[k] for k in sorted(rel_by_week) if len(rel_by_week[k]) >= 5]
-    if len(weeks) < 3:
+    if len(weeks) < 2:
         return None
     rel: dict[int, list[float]] = {i: [] for i in range(7)}
     for week in weeks:
@@ -204,16 +208,16 @@ def weekly_cycle(series: list[dict]) -> dict | None:
     cheapest = min(profile, key=profile.get)
     dearest = max(profile, key=profile.get)
     c_idx, d_idx = WEEKDAYS.index(cheapest), WEEKDAYS.index(dearest)
-    recent = weeks[-4:]
+    recent = weeks[-max(2, LOOKBACK_DAYS // 7):]
     holds = sum(1 for w in recent if c_idx in w and d_idx in w and w[c_idx] < 99 and w[d_idx] > 101)
     spread = profile[dearest] - profile[cheapest]
     return {"profile_pct": profile, "cheapest_day": cheapest, "dearest_day": dearest,
             "spread_pct": round(spread, 1), "weeks_holding": holds, "weeks_checked": len(recent),
-            "reliable": holds >= 3 and spread >= 5}
+            "reliable": holds >= 2 and holds == len(recent) and spread >= 5}
 
 
 def demand_shift(region: list[dict]) -> dict | None:
-    vals = [r["sold_per_day"] for r in region[-28:] if r.get("sold_per_day") is not None]
+    vals = [r["sold_per_day"] for r in region[-LOOKBACK_DAYS:] if r.get("sold_per_day") is not None]
     if len(vals) < MIN_DAYS["demand"]:
         return None
     recent = statistics.median(vals[-7:])
@@ -222,7 +226,7 @@ def demand_shift(region: list[dict]) -> dict | None:
     state = "flat"
     if change is not None:
         state = "rising" if change >= 20 else "falling" if change <= -20 else "flat"
-    return {"sold_per_day_7d": recent, "sold_per_day_28d": base,
+    return {"sold_per_day_7d": recent, "sold_per_day_long": base,
             "change_pct": round(change, 1) if change is not None else None, "state": state}
 
 
@@ -270,7 +274,7 @@ class ItemReport:
     latest: dict | None = None
     baseline: dict = field(default_factory=dict)
     trend_7d: dict | None = None
-    trend_28d: dict | None = None
+    trend_long: dict | None = None
     supply: dict | None = None
     volatility: dict | None = None
     cycle: dict | None = None
@@ -292,9 +296,9 @@ def item_report(conn: sqlite3.Connection, item, realm: str | None = None, now: i
     if iid is None or realm is None:
         report.flags.append({"flag": "young_history", "why": "item not in the archive yet"})
         return report
-    since_day = store.day_of(now - 60 * 86400)
+    since_day = store.day_of(now - LOOKBACK_DAYS * 86400)
     series = daily_series(conn, iid, realm, since_day)
-    region = region_series(conn, iid, now - 60 * 86400)
+    region = region_series(conn, iid, now - LOOKBACK_DAYS * 86400)
     scan = latest_scan(conn, iid, realm)
     hist = latest_realm_hist(conn, iid, realm)
     region_latest = region[-1] if region else None
@@ -303,7 +307,7 @@ def item_report(conn: sqlite3.Connection, item, realm: str | None = None, now: i
     report.latest = scan
     report.baseline = {"realm_historical": hist, **{k: v for k, v in (region_latest or {}).items() if k != "day"}}
     report.trend_7d = price_trend(series, 7)
-    report.trend_28d = price_trend(series, 28)
+    report.trend_long = price_trend(series, LOOKBACK_DAYS)
     report.supply = supply_signal(series)
     report.volatility = volatility(series)
     report.cycle = weekly_cycle(series)
@@ -325,7 +329,7 @@ def scan_trends(conn: sqlite3.Connection, realm: str | None = None, now: int | N
     out = {"realm": realm, "rising": [], "falling": [], "crash": [], "flood": []}
     if realm is None:
         return out
-    since_day = store.day_of(now - 35 * 86400)
+    since_day = store.day_of(now - LOOKBACK_DAYS * 86400)
     rows = conn.execute(
         """SELECT k.item, d.item_id, d.day, d.median_price, d.median_listings, d.scans
            FROM realm_daily d JOIN item_key k ON k.id = d.item_id
@@ -341,7 +345,7 @@ def scan_trends(conn: sqlite3.Connection, realm: str | None = None, now: int | N
         last_price = series[-1].get("median_price") or 0
         if last_price < min_price:
             continue
-        t = price_trend(series, 28)
+        t = price_trend(series, LOOKBACK_DAYS)
         if t and abs(t["pct_per_week"]) >= min_pct:
             entry = {"item": item, "price": last_price, **t}
             out["rising" if t["pct_per_week"] > 0 else "falling"].append(entry)

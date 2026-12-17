@@ -111,12 +111,17 @@ class Call:
 # ---------------------------------------------------------------- signals -> call
 
 def _baseline_values(report: trends.ItemReport) -> list[int]:
-    b = report.baseline
-    return [int(b[k]) for k in ("realm_historical", "region_market_value", "region_sale") if b.get(k)]
+    """Only 14-day values: TSM realm market value and region market value.
+
+    TSM's historical values are 60-day averages and region sale average has no stated window,
+    so they are shown for reference but never drive a call.
+    """
+    vals = [(report.latest or {}).get("market_value"), report.baseline.get("region_market_value")]
+    return [int(v) for v in vals if v]
 
 
 def _baseline(report: trends.ItemReport) -> int | None:
-    """Median of realm historical, region market value and region average sale price."""
+    """Median of the 14-day values."""
     vals = _baseline_values(report)
     return int(statistics.median(vals)) if vals else None
 
@@ -131,7 +136,7 @@ def _confidence(n_agree: int, flag_names: set[str], has_event: bool, has_trend: 
                 priced_days: int) -> str:
     if n_agree <= 1 or flag_names & {"thin", "young_history", "suspicious"}:
         return "low"
-    if has_event and has_trend and has_supply and priced_days >= 28 and not flag_names:
+    if has_event and has_trend and has_supply and priced_days >= trends.LOOKBACK_DAYS and not flag_names:
         return "high"
     if n_agree >= 2 and "stale" not in flag_names:
         return "medium"
@@ -166,7 +171,7 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
         evidence.append({"signal": signal, "direction": direction, "text": text, **data})
 
     # 1. price trend (28-day preferred, 7-day as early read)
-    trend = report.trend_28d or report.trend_7d
+    trend = report.trend_long or report.trend_7d
     if trend and trend["direction"] != "flat":
         vote("up" if trend["direction"] == "rising" else "down", "trend",
              f"{trend['window_days']}-day trend {trend['pct_per_week']:+.1f}%/week over {trend['days_used']} days",
@@ -183,7 +188,7 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
     demand = report.demand
     if demand and demand["state"] != "flat":
         vote("up" if demand["state"] == "rising" else "down", "demand",
-             f"region sold/day {demand['change_pct']:+.0f}% (7-day vs 28-day)", change_pct=demand["change_pct"])
+             f"region sold/day {demand['change_pct']:+.0f}% (7-day vs {trends.LOOKBACK_DAYS}-day)", change_pct=demand["change_pct"])
     # 4. price vs baseline
     discount = None
     if price and baseline:
@@ -282,7 +287,7 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
     confidence = _confidence(
         agreeing if direction != "flat" else 1, flag_names, has_event,
         "trend" in (up if direction == "up" else down), "supply" in (up if direction == "up" else down),
-        (report.trend_28d or {}).get("days_used", 0),
+        (report.trend_long or {}).get("days_used", 0),
     )
 
     budget = roster.profile.get("gold_budget")
