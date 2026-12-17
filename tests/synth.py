@@ -8,11 +8,12 @@ DAY0 = 1764547200  # 2025-12-01 00:00 UTC, a Monday
 
 
 def scan(ts, items):
-    """items: {item: (min_buyout, num_auctions)}"""
+    """items: {item: (min_buyout, num_auctions[, market_value_recent])}"""
     return Dataset(tag="AUCTIONDB_NON_COMMODITY_DATA", realm=REALM, download_time=ts,
                    fields=["itemString", "minBuyout", "numAuctions", "marketValueRecent"],
-                   rows=[{"itemString": k, "minBuyout": p, "numAuctions": n, "marketValueRecent": p}
-                         for k, (p, n) in items.items()])
+                   rows=[{"itemString": k, "minBuyout": v[0], "numAuctions": v[1],
+                          "marketValueRecent": v[2] if len(v) > 2 else v[0]}
+                         for k, v in items.items()])
 
 
 def region(ts, items):

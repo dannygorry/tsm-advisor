@@ -43,6 +43,10 @@ def _connect(args):
     return conn
 
 
+def _num(v) -> str:
+    return "-" if v is None else f"{v:,.1f}".rstrip("0").rstrip(".")
+
+
 def _when(ts) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if ts else "-"
 
@@ -206,7 +210,7 @@ def cmd_report(args) -> int:
             print(f"Item: {items.get(conn, r.item)['name']}")
     b = r.baseline
     print(f"Baseline: realm hist {gold(b.get('realm_historical'))}, region mkt {gold(b.get('region_market_value'))}, "
-          f"region sale {gold(b.get('region_sale'))}, sold/day {b.get('sold_per_day', '-')}, sale % {b.get('sale_pct', '-')}")
+          f"region sale {gold(b.get('region_sale'))}, sold/day {_num(b.get('sold_per_day'))}, sale % {_num(b.get('sale_pct'))}")
     for label, t in (("7-day trend", r.trend_7d), ("28-day trend", r.trend_28d)):
         print(f"{label}: " + (f"{t['direction']} {t['pct_per_week']:+.1f}%/week ({t['days_used']} days)" if t else "not enough history"))
     s = r.supply

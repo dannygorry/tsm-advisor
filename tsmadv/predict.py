@@ -250,6 +250,16 @@ def build_call(conn: sqlite3.Connection, item, *, realm: str | None = None, now:
         else:
             strategy, horizon = "flip", 2
             target = _flip_target(report) or int(price * 1.3)
+            recent = latest.get("market_value_recent")
+            realm_mv = latest.get("market_value")
+            if recent and price >= 0.9 * recent and baseline and recent < 0.8 * baseline:
+                # The realm has been trading at this price lately: a drop, not one cheap listing.
+                cap = realm_mv or int(recent * 1.15)
+                if cap < target:
+                    target = int(cap)
+                evidence.append({"signal": "recent", "direction": "info",
+                                 "text": f"realm has traded near {gold(recent)} recently (usual {gold(baseline)}): "
+                                         f"a realm-wide drop, so relist target capped at {gold(target)}"})
         action, direction = "buy", "up"
         if strategy == "flip":
             sold = report.baseline.get("sold_per_day")

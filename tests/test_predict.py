@@ -15,7 +15,7 @@ DAYS = 30
 def market(d):
     return {
         # flip: 60% of its 10g region value, sells well
-        "i:10": (60000, 20),
+        "i:10": (60000, 20, 98000),
         # flask: rising into a raid
         "i:11": (int(20000 * math.exp(0.02 * d)), 30),
         # overpriced vs baseline
@@ -80,6 +80,17 @@ class PredictTests(unittest.TestCase):
         self.assertEqual(c.action, "hold")
         self.assertTrue(any("not a quick flip" in e["text"] for e in c.evidence))
 
+    def test_realm_wide_drop_caps_flip_target(self):
+        from tsmadv.appdata import Dataset
+        # Realm has traded at 6g recently; its own market value is 7g; region says 10g.
+        ds = Dataset(tag="PUBLIC_REALM_SCAN", realm=synth.REALM, download_time=self.now - 600,
+                     fields=["itemString", "minBuyout", "marketValue", "marketValueRecent"],
+                     rows=[{"itemString": "i:10", "minBuyout": 60000, "marketValue": 72000, "marketValueRecent": 60000}])
+        store.ingest(self.conn, [ds], now=self.now)
+        c = self.call("i:10")
+        self.assertEqual((c.action, c.target_price), ("buy", 72000))
+        self.assertTrue(any(e["signal"] == "recent" for e in c.evidence))
+
     def test_stockpile_into_raid(self):
         c = self.call("i:11")
         self.assertEqual((c.action, c.strategy), ("buy", "stockpile"))
@@ -124,7 +135,7 @@ class PredictTests(unittest.TestCase):
         # Continue the market: the flip item recovers to 9g, the flask keeps rising, the overpriced item drops.
         def later(d):
             m = market(d)
-            m["i:10"] = (90000, 20)
+            m["i:10"] = (90000, 20, 95000)
             m["i:12"] = (100000, 10)
             return m
         for d in range(DAYS, DAYS + 16):
