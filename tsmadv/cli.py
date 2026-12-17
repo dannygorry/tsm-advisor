@@ -7,6 +7,9 @@
     python -m tsmadv report <item>      # all signals and data-quality flags for one item
     python -m tsmadv cycles <item>      # weekday price pattern
     python -m tsmadv chars [list|add|profs|on|off|toggle|remove|profile] ...
+    python -m tsmadv items fetch|show|new|set ...   # names and categories (Blizzard API)
+    python -m tsmadv event add|list|remove|seed ...  # curated event calendar
+    python -m tsmadv outlook                         # which categories upcoming events move
 
 Every command takes --json (machine-readable output) and --db PATH.
 """
@@ -19,7 +22,8 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import store, trends
+from . import events, items, store, trends
+from .blizzard import BlizzardClient, BlizzardError, MissingCredentials
 from .characters import Roster
 from .appdata import AppDataError, find_appdata
 
@@ -250,6 +254,124 @@ def cmd_chars(args) -> int:
     return 0
 
 
+def cmd_items(args) -> int:
+    conn = store.connect(args.db)
+    items.ensure_schema(conn)
+    if args.action == "fetch":
+        todo = [items.normalize_item(args.item)] if args.item else items.needing_fetch(conn, limit=args.limit)
+        if not todo:
+            print("Item cache is up to date.")
+            return 0
+        try:
+            client = BlizzardClient.from_env()
+        except MissingCredentials as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        print(f"Fetching {len(todo)} item(s) from the Blizzard API...", file=sys.stderr)
+        try:
+            result = items.fetch(conn, client, todo,
+                                 progress=lambda n, t: print(f"  {n}/{t}", file=sys.stderr))
+        except BlizzardError as exc:
+            print(f"Blizzard API: {exc}", file=sys.stderr)
+            return 1
+        purged = items.purge_expired(conn)
+        conn.commit()
+        result["purged_expired"] = purged
+        print(json.dumps(result, indent=2) if args.json else
+              f"Fetched {result['fetched']}, unknown to Blizzard {result['unknown']}, "
+              f"namespace {result['namespace']}, errors {len(result['errors'])}")
+        for e in result["errors"]:
+            print(f"  {e}", file=sys.stderr)
+        return 0
+    if args.action == "show":
+        if not args.item:
+            print("items show needs an item", file=sys.stderr)
+            return 2
+        row = items.get(conn, args.item)
+        print(json.dumps(row, indent=2) if args.json or row else f"{args.item} is not cached; run items fetch {args.item}")
+        return 0
+    if args.action == "set":
+        if not args.item or not args.category:
+            print("items set needs an item and --category", file=sys.stderr)
+            return 2
+        row = items.get(conn, args.item) or {"item": items.normalize_item(args.item)}
+        row.update({"category": args.category, "source": "manual", "fetched_at": int(time.time())})
+        if args.name:
+            row["name"] = args.name
+        items.save(conn, row)
+        conn.commit()
+        print(f"{row['item']} -> {args.category}")
+        return 0
+    # new
+    rows = items.new_items(conn, days=args.days)
+    first = conn.execute("SELECT MIN(download_time) AS t FROM snapshot WHERE target = 'realm_scan'").fetchone()["t"]
+    young = first is None or first > time.time() - args.days * 86400
+    if args.json:
+        print(json.dumps({"archive_younger_than_window": young, "items": rows}, indent=2))
+        return 0
+    if young:
+        print(f"Note: the archive is younger than {args.days} days, so everything looks new.")
+    print(f"{len(rows)} item(s) first seen on the AH in the last {args.days} days")
+    for r in rows[:args.limit or 50]:
+        print(f"  {r['item']:<14} {_when(r['first_seen'])}  {r.get('name') or '?'}  [{r.get('category') or '?'}]")
+    return 0
+
+
+def cmd_event(args) -> int:
+    conn = store.connect(args.db)
+    if args.action == "add":
+        if not (args.date and args.kind and args.title):
+            print("event add needs --date YYYY-MM-DD --kind KIND --title TEXT", file=sys.stderr)
+            return 2
+        try:
+            eid = events.add(conn, args.date, args.kind, args.title, args.tag or [], ends_on=args.ends,
+                             certainty=args.certainty, source_url=args.source, notes=args.notes)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        print(f"Added event {eid}" if eid else "Already in the calendar")
+        return 0
+    if args.action == "remove":
+        print("Removed" if events.remove(conn, int(args.id)) else f"No event {args.id}")
+        return 0
+    if args.action == "seed":
+        print(f"Added {events.seed(conn)} event(s) from events.seed.json")
+        return 0
+    since = None if args.all else datetime.now(timezone.utc).date().isoformat()
+    rows = events.list_events(conn, since=since)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    if not rows:
+        print("No events. Load the starter calendar: python -m tsmadv event seed")
+    for e in rows:
+        print(f"[{e['id']:>3}] {e['starts_on']}  {e['certainty']:<9} {e['kind']:<17} {e['title']}")
+        print(f"       tags: {', '.join(e['tags'])}" + (f"  source: {e['source_url']}" if e['source_url'] else ""))
+    return 0
+
+
+def cmd_outlook(args) -> int:
+    conn = store.connect(args.db)
+    rules = events.load_rules()
+    found = events.impacts(conn, horizon_days=args.horizon, rules=rules)
+    roster = Roster.load(args.chars)
+    mine = events.profession_categories(list(roster.active_professions()), rules)
+    if args.json:
+        print(json.dumps({"impacts": found, "your_categories": mine}, indent=2))
+        return 0
+    if not found:
+        print(f"No event rules active or starting in the next {args.horizon} days. Seed or add events first.")
+    for f in found:
+        when = f"in {f['days_until']} days" if f["days_until"] > 0 else f"{-f['days_until']} days ago"
+        print(f"{f['event']} ({f['starts_on']}, {when}, {f['certainty']})")
+        print(f"  rule {f['tag']}: {f['phase']}, weight {f['weight']}")
+        cats = [c + (" *" if c in mine else "") for c in f["categories"]]
+        print(f"  moves: {', '.join(cats)}")
+    if mine:
+        print("\n* = your enabled characters craft, gather or use it")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="machine-readable output")
@@ -298,6 +420,34 @@ def build_parser() -> argparse.ArgumentParser:
                    help="profile setting, e.g. max_hold_days=14 gold_budget=5000")
     p.add_argument("--chars", help="characters file (default: characters.json beside the code)")
     p.set_defaults(func=cmd_chars)
+
+    p = sub.add_parser("items", parents=[common], help="item names and categories (Blizzard API cache)")
+    p.add_argument("action", choices=["fetch", "show", "new", "set"])
+    p.add_argument("item", nargs="?")
+    p.add_argument("--limit", type=int, help="fetch: at most this many; new: show this many")
+    p.add_argument("--days", type=int, default=7, help="new: first seen within this many days")
+    p.add_argument("--category", help="set: category to force, e.g. flask")
+    p.add_argument("--name", help="set: item name")
+    p.set_defaults(func=cmd_items)
+
+    p = sub.add_parser("event", parents=[common], help="curated event calendar")
+    p.add_argument("action", nargs="?", default="list", choices=["list", "add", "remove", "seed"])
+    p.add_argument("id", nargs="?", help="remove: event id")
+    p.add_argument("--date", help="start date YYYY-MM-DD")
+    p.add_argument("--ends", help="end date YYYY-MM-DD")
+    p.add_argument("--kind", help="new_raid, new_dungeon, new_phase, new_zone, profession_change, pvp_season, holiday ...")
+    p.add_argument("--title")
+    p.add_argument("--tag", action="append", help="extra rule tag (repeatable)")
+    p.add_argument("--certainty", default="announced", choices=list(events.CERTAINTY))
+    p.add_argument("--source", help="link to where this was announced")
+    p.add_argument("--notes")
+    p.add_argument("--all", action="store_true", help="list: include past events")
+    p.set_defaults(func=cmd_event)
+
+    p = sub.add_parser("outlook", parents=[common], help="categories that upcoming events will move")
+    p.add_argument("--horizon", type=int, default=60)
+    p.add_argument("--chars")
+    p.set_defaults(func=cmd_outlook)
     return parser
 
 

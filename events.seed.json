@@ -1,0 +1,19 @@
+{
+  "_doc": "Starting calendar for WoW Forever, checked 2026-12-17. Add more with: python -m tsmadv event add ...",
+  "events": [
+    {"starts_on": "2026-11-04", "kind": "launch", "title": "WoW Forever launch (levels 1-60, nine new dungeons)",
+     "tags": ["new_dungeon"], "certainty": "announced",
+     "source_url": "https://news.blizzard.com/en-gb/article/24315820/world-of-warcraft-forever-now-live"},
+    {"starts_on": "2026-12-09", "kind": "new_raid", "title": "Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40) open",
+     "tags": [], "certainty": "announced",
+     "source_url": "https://www.warcrafttavern.com/forever/news/world-of-warcraft-forever-is-now-live/"},
+    {"starts_on": "2027-03-02", "kind": "new_phase", "title": "Spring 2027 update: 2 raids, 2 dungeons, new zone, legendary, PvP season",
+     "tags": ["new_raid", "new_dungeon", "new_zone", "pvp_season"], "certainty": "estimated",
+     "source_url": "https://blizzardwatch.com/2026/09/13/world-warcraft-forevers-roadmap-gives-us-ann-idea-expect-rest-2026-summer-2027/",
+     "notes": "Blizzard said 'Spring 2027'; early March is Blizzard Watch's estimate. Update when dated."},
+    {"starts_on": "2027-06-01", "kind": "new_phase", "title": "Summer 2027 update: revamped raid, new raid, 2 dungeons, profession updates",
+     "tags": ["new_raid", "new_dungeon", "profession_change", "pvp_season"], "certainty": "estimated",
+     "source_url": "https://blizzardwatch.com/2026/09/13/world-warcraft-forevers-roadmap-gives-us-ann-idea-expect-rest-2026-summer-2027/",
+     "notes": "Blizzard said 'Summer 2027'; late May or early June is an estimate."}
+  ]
+}
