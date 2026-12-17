@@ -22,7 +22,7 @@ import statistics
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .appdata import Dataset, normalize_item
@@ -141,8 +141,12 @@ def connect(path: str | os.PathLike | None = None) -> sqlite3.Connection:
     return conn
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
 def day_of(ts: int) -> str:
-    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+    # epoch + timedelta works for any timestamp; fromtimestamp() rejects negatives on Windows
+    return (_EPOCH + timedelta(seconds=int(ts))).strftime("%Y-%m-%d")
 
 
 def target_table(fields: list[str]) -> str:
