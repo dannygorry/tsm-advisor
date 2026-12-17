@@ -3,7 +3,7 @@
 
 ## Market history archive
 
-Run from `E:\Dev Work\WoW\tsm-advisor`.
+Run from the tsm-advisor repo folder (on Windows `E:\Dev Work\WoW\tsm-advisor`).
 
 - Before answering any market question, run `python -m tsmadv archive --quiet` so the latest
   TSM sync is stored. It only adds datasets whose downloadTime is new.

@@ -22,7 +22,8 @@ Add `--json` to any command for machine-readable output.
 
 | What | Default | Override |
 | --- | --- | --- |
-| AppData.lua | `E:\World of Warcraft\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua` | `--appdata`, `TSM_APPDATA`, or `WOW_FOLDER` |
+| AppData.lua (Windows) | `E:\World of Warcraft\World of Warcraft\_forever_\Interface\AddOns\TradeSkillMaster_AppHelper\AppData.lua` | `--appdata`, `TSM_APPDATA`, or `WOW_FOLDER` |
+| AppData.lua (macOS) | `/Applications/World of Warcraft/_forever_/Interface/AddOns/TradeSkillMaster_AppHelper/AppData.lua` | same |
 | History DB | `market.db` next to this README (git-ignored) | `--db` or `TSM_ADVISOR_DB` |
 
 ### Keep capturing when you are not looking
@@ -34,6 +35,8 @@ powershell -ExecutionPolicy Bypass -File scripts\register_archive_task.ps1
 ```
 
 This adds a scheduled task that runs `archive` every 30 minutes while you are logged on.
+
+On macOS, run `sh scripts/register_archive_task_mac.sh` instead (a launchd job, same schedule).
 
 ### What is stored
 
@@ -52,10 +55,21 @@ Money is in copper; times are Unix seconds UTC. TSM's raw values are stored as-i
 Later slices use the Blizzard Game Data API. Its client ID and secret are read **only**
 from environment variables and are never written to disk by this code:
 
+Windows (PowerShell, then open a new window):
+
 ```
 setx BLIZZARD_CLIENT_ID "your-id"
 setx BLIZZARD_CLIENT_SECRET "your-secret"
 ```
+
+macOS (add to `~/.zshrc`, then open a new Terminal):
+
+```
+export BLIZZARD_CLIENT_ID="your-id"
+export BLIZZARD_CLIENT_SECRET="your-secret"
+```
+
+Set them on the machine that runs this code, which is the one where TSM writes `AppData.lua`.
 
 This repository is public: never commit keys, `.env` files or `market.db`.
 `.gitignore` already excludes them.

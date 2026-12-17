@@ -14,12 +14,18 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 # Where the TSM desktop app writes the file, relative to the WoW flavour folder.
 APPDATA_RELATIVE = Path("Interface") / "AddOns" / "TradeSkillMaster_AppHelper" / "AppData.lua"
-DEFAULT_WOW_FOLDER = Path(r"E:\World of Warcraft\World of Warcraft\_forever_")
+WINDOWS_WOW_FOLDER = Path(r"E:\World of Warcraft\World of Warcraft\_forever_")
+MAC_WOW_FOLDER = Path("/Applications/World of Warcraft/_forever_")
+
+
+def default_wow_folder() -> Path:
+    return MAC_WOW_FOLDER if sys.platform == "darwin" else WINDOWS_WOW_FOLDER
 
 _LOAD_RE = re.compile(
     r'LoadData\(\s*"(?P<tag>[^"]*)"\s*,\s*"(?P<realm>[^"]*)"\s*,\s*\[(?P<eq>=*)\[(?P<body>.*?)\](?P=eq)\]\s*\)',
@@ -64,7 +70,7 @@ def find_appdata(explicit: str | os.PathLike | None = None) -> Path:
         return Path(explicit)
     if os.environ.get("TSM_APPDATA"):
         return Path(os.environ["TSM_APPDATA"])
-    folder = Path(os.environ.get("WOW_FOLDER") or DEFAULT_WOW_FOLDER)
+    folder = Path(os.environ.get("WOW_FOLDER") or default_wow_folder())
     return folder / APPDATA_RELATIVE
 
 

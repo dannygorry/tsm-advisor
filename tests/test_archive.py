@@ -58,6 +58,14 @@ class ParserTests(unittest.TestCase):
                 os.environ["TSM_APPDATA"] = old
 
 
+    def test_default_folder_per_platform(self):
+        from unittest import mock
+        with mock.patch.object(appdata.sys, "platform", "darwin"):
+            self.assertEqual(appdata.default_wow_folder(), appdata.MAC_WOW_FOLDER)
+        with mock.patch.object(appdata.sys, "platform", "win32"):
+            self.assertEqual(appdata.default_wow_folder(), appdata.WINDOWS_WOW_FOLDER)
+
+
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
